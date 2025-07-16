@@ -1,68 +1,89 @@
-import React from "react";
+import React, { useState, useCallback } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import { View, Text, Image, TouchableOpacity, ScrollView } from "react-native";
-import { Feather, MaterialIcons } from "@expo/vector-icons";
+import { AntDesign, Feather, MaterialIcons } from "@expo/vector-icons";
 import AuthButton from "../../reusuableComponents/buttons/AuthButton";
+import { HttpClient } from "../../../api/HttpClient";
+import EmptySVG from "../../../assets/img/empty.svg";
+import { formatAmount } from "../../formatAmount";
+import BottomModal from "../../reusuableComponents/BottomModal";
+function SkeletonLoader() {
+  return (
+    <View className="flex-row flex-wrap mt-10 justify-between px-1">
+      {[1, 2, 3, 4].map((i) => (
+        <View
+          key={i}
+          style={{
+            backgroundColor: "#f3f3f3",
+            borderRadius: 12,
+            width: "48%",
+            marginBottom: 16,
+            height: 180,
+            padding: 8,
+          }}
+        >
+          <View
+            style={{
+              width: "100%",
+              height: 110,
+              borderRadius: 12,
+              backgroundColor: "#e0e0e0",
+              marginBottom: 8,
+            }}
+          />
+          <View
+            style={{
+              width: "70%",
+              height: 14,
+              borderRadius: 7,
+              backgroundColor: "#e0e0e0",
+              marginBottom: 6,
+            }}
+          />
+          <View
+            style={{
+              width: "40%",
+              height: 12,
+              borderRadius: 6,
+              backgroundColor: "#e0e0e0",
+              marginBottom: 8,
+            }}
+          />
+          <View
+            style={{
+              width: "60%",
+              height: 12,
+              borderRadius: 6,
+              backgroundColor: "#e0e0e0",
+            }}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
 
 export default function MyProductsScreen({ navigation }) {
-  const products = [
-    {
-      id: 1,
-      name: "Make up Brush",
-      price: "₦188,528.00",
-      pieces: 64,
-      image: require("../../../assets/img/product1.jpg"),
-    },
-    {
-      id: 2,
-      name: "Nail Polish",
-      price: "₦12,000.00",
-      pieces: 120,
-      image: require("../../../assets/img/product2.jpg"),
-    },
-    {
-      id: 3,
-      name: "Facial Scrub",
-      price: "₦8,500.00",
-      pieces: 80,
-      image: require("../../../assets/img/product3.jpg"),
-    },
-    {
-      id: 4,
-      name: "Hair Dryer",
-      price: "₦45,000.00",
-      pieces: 30,
-      image: require("../../../assets/img/product4.jpg"),
-    },
-    {
-      id: 5,
-      name: "Lipstick Set",
-      price: "₦22,000.00",
-      pieces: 50,
-      image: require("../../../assets/img/product5.jpg"),
-    },
-    {
-      id: 6,
-      name: "Pedicure Kit",
-      price: "₦15,000.00",
-      pieces: 40,
-      image: require("../../../assets/img/product6.jpg"),
-    },
-    {
-      id: 7,
-      name: "Makeup Remover",
-      price: "₦6,000.00",
-      pieces: 90,
-      image: require("../../../assets/img/product1.jpg"),
-    },
-    {
-      id: 8,
-      name: "Beauty Blender",
-      price: "₦5,500.00",
-      pieces: 100,
-      image: require("../../../assets/img/product2.jpg"),
-    },
-  ];
-
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showModal, setShowModal] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      const fetchProducts = async () => {
+        setLoading(true);
+        try {
+          const res = await HttpClient.get("/products/getVendorProducts");
+          setProducts(res.data.data);
+        } catch (err) {
+          setProducts([]);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchProducts();
+    }, [])
+  );
+  console.log({ products });
   return (
     <ScrollView className="flex-1 bg-white">
       <View
@@ -91,46 +112,111 @@ export default function MyProductsScreen({ navigation }) {
           title="Add New Product"
           onPress={() => navigation.navigate("AddProduct")}
         />
-        <View className="flex-row flex-wrap mt-10 justify-between">
-          {products.map((p) => (
-            <View
-              key={p.id}
-              className="bg-white rounded-[12px] w-[48%] mb-4 shadow border border-pinklight"
+        {loading ? (
+          <SkeletonLoader />
+        ) : products.length === 0 ? (
+          <View className="items-center justify-center py-8">
+            <EmptySVG width={120} height={120} />
+            <Text
+              className="text-[14px] text-gray-400 mt-2"
+              style={{ fontFamily: "poppinsRegular" }}
             >
-              <Image
-                source={p.image}
-                className="w-full h-[110px] rounded-t-[12px] mb-2"
-                style={{ resizeMode: "cover" }}
-              />
-              <View className="p-3">
-                <Text
-                  className="text-[14px]"
-                  style={{ fontFamily: "poppinsRegular" }}
-                >
-                  {p.name}
-                </Text>
-                <Text
-                  className="text-primary text-[14px]"
-                  style={{ fontFamily: "latoBold" }}
-                >
-                  {p.price}
-                </Text>
-                <View className="flex-row items-center justify-between">
+              No products found
+            </Text>
+          </View>
+        ) : (
+          <View className="flex-row flex-wrap mt-10 justify-between">
+            {products.map((p) => (
+              <View
+                key={p.id}
+                className="bg-white rounded-[12px] w-[48%] mb-4 shadow border border-pinklight"
+              >
+                <Image
+                  source={{ uri: p.picture }}
+                  className="w-full h-[110px] rounded-t-[12px] mb-2"
+                  style={{ resizeMode: "cover" }}
+                />
+                <View className="p-3">
                   <Text
-                    className="text-[8px] mt-1 text-[#00000066] mb-1"
-                    style={{ fontFamily: "latoBold" }}
+                    className="text-[14px]"
+                    style={{ fontFamily: "poppinsRegular" }}
                   >
-                    {p.pieces} pieces remaining
+                    {p.productName}
                   </Text>
-                  <TouchableOpacity>
-                    <MaterialIcons name="mode-edit" size={16} color="#eb278d" />
-                  </TouchableOpacity>
+                  <View>
+                    <View className="flex-row mt-1 items-center justify-between">
+                      <View>
+                        <Text
+                          className="text-primary text-[14px]"
+                          style={{ fontFamily: "latoBold" }}
+                        >
+                          {formatAmount(p.price)}
+                        </Text>
+                      </View>
+                      <TouchableOpacity onPress={() => setShowModal(true)}>
+                        <AntDesign name="delete" size={14} color="#E53935" />
+                      </TouchableOpacity>
+                    </View>
+                    <View className="flex-row mt-2 items-center justify-between">
+                      <View>
+                        <Text
+                          className="text-[8px] mt-1 text-[#00000066] mb-1"
+                          style={{ fontFamily: "latoBold" }}
+                        >
+                          {p.qtyAvailable} pieces remaining
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() =>
+                          navigation.navigate("EditProduct", { product: p })
+                        }
+                      >
+                        <MaterialIcons
+                          name="mode-edit"
+                          size={16}
+                          color="#eb278d"
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
                 </View>
               </View>
-            </View>
-          ))}
-        </View>
+            ))}
+          </View>
+        )}
       </View>
+      <BottomModal
+        isVisible={showModal}
+        onClose={() => setShowModal(false)}
+        showCloseBtn={true}
+      >
+        <View className="mb-8 mt-2">
+          <Text
+            className="text-[16px] text-center text-fadedDark"
+            style={{ fontFamily: "latoBold" }}
+          >
+            Are you sure you want to delete this Product?
+          </Text>
+        </View>
+        <View className="space-y-4 pb-10 mt-2">
+          <TouchableOpacity className="mt-2 rounded-[12px] mb-4 h-[52px] flex flex-row items-center w-full bg-[#ff0000] justify-center">
+            <Text
+              style={{ fontFamily: "poppinsMedium" }}
+              className="text-center text-[13px] text-white"
+            >
+              Yes
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity className="mt-2 rounded-[12px] mb-4 border h-[52px] flex flex-row items-center w-full border-[#ff0000] justify-center">
+            <Text
+              style={{ fontFamily: "poppinsMedium" }}
+              className="text-center text-[13px] text-[#ff0000]"
+            >
+              No
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </BottomModal>
     </ScrollView>
   );
 }

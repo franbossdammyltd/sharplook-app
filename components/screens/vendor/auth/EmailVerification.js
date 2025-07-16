@@ -1,20 +1,73 @@
 import React, { useState, useRef, useEffect } from "react";
-import { View, Text, Pressable, TextInput } from "react-native";
+import {
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  ActivityIndicator,
+  TouchableOpacity,
+} from "react-native";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import AuthButton from "../../../reusuableComponents/buttons/AuthButton";
 import { Formik } from "formik";
 import { emailVerificationSchema } from "../../../../utils/validationSchemas";
+import { isAxiosError } from "axios";
+import { showToast } from "../../../ToastComponent/Toast";
+import { HttpClient } from "../../../../api/HttpClient";
 
 export default function VendorEmailVerificationScreen({ navigation, route }) {
   const [code, setCode] = useState(["", "", "", ""]);
   const [timer, setTimer] = useState(60);
+  const [loading, setLoading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   // Handler for resending OTP
-  const handleResend = () => {
-    setTimer(60); // Reset timer to 60 seconds (or your preferred value)
-    // TODO: Add your resend OTP logic here (e.g., API call)
+  const email = route?.params?.email;
+  const handleResend = async () => {
+    setLoading(true);
+    console.log("Touched");
+    try {
+      const res = await HttpClient.post("/auth/send-otp", { email });
+      showToast.success(res.data.message);
+      setTimer(60);
+    } catch (error) {
+      if (isAxiosError(error)) {
+        if (error.response && error.response.data) {
+          const errorMessage =
+            error.response.data.message || "An unknown error occurred";
+          showToast.error(errorMessage);
+        } else {
+          showToast.error("An unexpected error occurred. Please try again.");
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+  const handleVerify = async (values) => {
+    setVerifying(true);
+    // Always include email in the payload
+    const payload = { ...values, email };
+    console.log("[DEBUG] handleVerify called with payload:", payload);
+    try {
+      const res = await HttpClient.post("/auth/verify-otp", payload);
+      console.log("[DEBUG] Registration response:", res);
+      showToast.success(res.data.message);
+      navigation.navigate("VendorLogin");
+    } catch (error) {
+      if (isAxiosError(error)) {
+        if (error.response && error.response.data) {
+          const errorMessage =
+            error.response.data.message || "An unknown error occurred";
+          showToast.error(errorMessage);
+        } else {
+          showToast.error("An unexpected error occurred. Please try again.");
+        }
+      }
+    } finally {
+      setVerifying(false);
+    }
   };
   const inputs = useRef([]);
-  const email = route?.params?.email || "raj****@gmail.com";
 
   useEffect(() => {
     if (timer > 0) {
@@ -30,8 +83,8 @@ export default function VendorEmailVerificationScreen({ navigation, route }) {
       setCode(newCode);
 
       // Update Formik field value
-      const verificationCode = newCode.join("");
-      setFieldValue("verificationCode", verificationCode);
+      const otp = newCode.join("");
+      setFieldValue("otp", otp);
 
       if (text && idx < 3) inputs.current[idx + 1].focus();
       if (!text && idx > 0) inputs.current[idx - 1].focus();
@@ -65,12 +118,9 @@ export default function VendorEmailVerificationScreen({ navigation, route }) {
         Please enter your verification code
       </Text>
       <Formik
-        initialValues={{ verificationCode: "" }}
+        initialValues={{ otp: "" }}
         validationSchema={emailVerificationSchema}
-        onSubmit={(values) => {
-          console.log(values);
-          navigation.navigate("VendorBusinessInfo");
-        }}
+        onSubmit={handleVerify}
       >
         {({ setFieldValue, errors, touched, handleSubmit }) => (
           <>
@@ -89,7 +139,7 @@ export default function VendorEmailVerificationScreen({ navigation, route }) {
                 />
               ))}
             </View>
-            {errors.verificationCode && touched.verificationCode && (
+            {errors.otp && touched.otp && (
               <Text
                 style={{
                   color: "#FF0000",
@@ -99,7 +149,7 @@ export default function VendorEmailVerificationScreen({ navigation, route }) {
                   marginBottom: 16,
                 }}
               >
-                {errors.verificationCode}
+                {errors.otp}
               </Text>
             )}
             {/* Timer or Resend Code */}
@@ -117,22 +167,27 @@ export default function VendorEmailVerificationScreen({ navigation, route }) {
                   {String(timer % 60).padStart(2, "0")}
                 </Text>
               </Text>
+            ) : loading ? (
+              <View style={{ alignItems: "center", marginBottom: 16 }}>
+                <ActivityIndicator size="small" color="#eb278c" />
+              </View>
             ) : (
-              <Pressable onPress={handleResend}>
+              <TouchableOpacity onPress={handleResend}>
                 <Text
                   style={{ fontFamily: "latoBold" }}
                   className="text-primary text-[14px] underline text-center mb-4"
                 >
                   Resend Code
                 </Text>
-              </Pressable>
+              </TouchableOpacity>
             )}
             <View className="flex-1" />
             <View className="mb-8">
               <AuthButton
                 title="Verify"
+                loadingMsg="Verifying"
                 onPress={handleSubmit}
-                isloading={false}
+                isloading={verifying}
               />
             </View>
           </>
