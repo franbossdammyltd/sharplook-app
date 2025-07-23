@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -6,47 +6,142 @@ import {
   TouchableOpacity,
   Image,
   StyleSheet,
+  Animated,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
+import {
+  useFocusEffect,
+  useNavigation,
+  useRoute,
+} from "@react-navigation/native";
+import { useState } from "react";
+import { HttpClient } from "../../../../api/HttpClient";
+import { EmptyData } from "../../../reusuableComponents/EmptyData";
 
-const reviews = [
-  {
-    id: 1,
-    name: "Funmilayo Kuti",
-    avatar: require("../../../../assets/img/blackman.jpg"), // Changed to real image
-    rating: 4.8,
-    date: "13 Sep, 2020",
-    text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Pel ntesque malesuada eget vitae amet...",
-  },
-  {
-    id: 2,
-    name: "Remi Kunke",
-    avatar: require("../../../../assets/img/nailtech.jpg"), // Example real image
-    rating: 4.8,
-    date: "13 Sep, 2020",
-    text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Pel ntesque malesuada eget vitae amet...",
-  },
-  {
-    id: 3,
-    name: "Esther Abike",
-    avatar: require("../../../../assets/img/ped.jpg"), // Example real image
-    rating: 4.8,
-    date: "13 Sep, 2020",
-    text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Pel ntesque malesuada eget vitae amet...",
-  },
-  {
-    id: 4,
-    name: "Savanah Nguyen",
-    avatar: require("../../../../assets/img/product1.jpg"), // Example real image
-    rating: 4.8,
-    date: "13 Sep, 2020",
-    text: "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Pel ntesque malesuada eget vitae amet...",
-  },
-];
+// Inline ReviewSkeleton component
+function ReviewSkeleton() {
+  const shimmer = useRef(new Animated.Value(0.3)).current;
+
+  useEffect(() => {
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmer, {
+          toValue: 1,
+          duration: 800,
+          useNativeDriver: true,
+        }),
+        Animated.timing(shimmer, {
+          toValue: 0.3,
+          duration: 800,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+  }, []);
+
+  return (
+    <Animated.View
+      style={{
+        flexDirection: "row",
+        marginBottom: 24,
+        alignItems: "flex-start",
+        opacity: shimmer,
+      }}
+    >
+      <View
+        style={{
+          width: 48,
+          height: 48,
+          borderRadius: 24,
+          backgroundColor: "#ececec",
+          marginRight: 12,
+        }}
+      />
+      <View style={{ flex: 1 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            marginBottom: 8,
+          }}
+        >
+          <View
+            style={{
+              width: 80,
+              height: 12,
+              backgroundColor: "#ececec",
+              borderRadius: 6,
+            }}
+          />
+          <View
+            style={{
+              width: 40,
+              height: 12,
+              backgroundColor: "#ececec",
+              borderRadius: 6,
+            }}
+          />
+        </View>
+        <View style={{ flexDirection: "row", marginBottom: 8 }}>
+          {[...Array(5)].map((_, i) => (
+            <View
+              key={i}
+              style={{
+                width: 14,
+                height: 14,
+                backgroundColor: "#ececec",
+                borderRadius: 7,
+                marginRight: 4,
+              }}
+            />
+          ))}
+        </View>
+        <View
+          style={{
+            width: "90%",
+            height: 10,
+            backgroundColor: "#ececec",
+            borderRadius: 5,
+            marginTop: 8,
+          }}
+        />
+      </View>
+    </Animated.View>
+  );
+}
 
 export default function ReviewsScreen() {
   const navigation = useNavigation();
+  const route = useRoute();
+  const vendor = route.params?.vendor;
+  const [reviews, setReviews] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const vendorId = vendor?.[0].userId;
+  useFocusEffect(
+    useCallback(() => {
+      const fetchReviews = async () => {
+        setLoading(true);
+        setError(null);
+        try {
+          const res = await HttpClient.post(`/reviews/getAllReviews`, {
+            type: "VENDOR",
+            vendorId,
+          });
+          setReviews(res.data?.data || []);
+          console.log(res.data);
+        } catch (err) {
+          console.error(err.response);
+          setError("Failed to load reviews");
+          setReviews([]);
+        } finally {
+          setLoading(false);
+        }
+      };
+      fetchReviews();
+    }, [vendorId])
+  );
+
   return (
     <View className="flex-1 bg-white">
       {/* Header */}
@@ -65,7 +160,7 @@ export default function ReviewsScreen() {
 
       <ScrollView
         className="px-4"
-        contentContainerStyle={{ paddingBottom: 32 }}
+        contentContainerStyle={{ paddingBottom: 32, flexGrow: 1 }}
       >
         {/* Review Summary */}
         <View className="flex-row items-center justify-between my-6">
@@ -74,19 +169,35 @@ export default function ReviewsScreen() {
               className="text-[12px] text-faintDark"
               style={{ fontFamily: "poppinsRegular" }}
             >
-              245 Reviews
+              {reviews.length} Reviews
             </Text>
             <View className="flex-row items-center mt-1">
               <Text
                 className="text-[12px] mt-1 mr-2"
                 style={{ fontFamily: "poppinsRegular" }}
               >
-                4.8
+                {/* Show average rating if available */}
+                {reviews.length > 0
+                  ? (
+                      reviews.reduce((sum, r) => sum + (r.rating || 0), 0) /
+                      reviews.length
+                    ).toFixed(1)
+                  : "0.0"}
               </Text>
               {[1, 2, 3, 4, 5].map((i) => (
                 <Ionicons
                   key={i}
-                  name={i <= 4 ? "star" : "star-outline"}
+                  name={
+                    i <=
+                    Math.round(
+                      reviews.length > 0
+                        ? reviews.reduce((sum, r) => sum + (r.rating || 0), 0) /
+                            reviews.length
+                        : 0
+                    )
+                      ? "star"
+                      : "star-outline"
+                  }
                   size={13}
                   color="#FFC107"
                   className="mr-0.5"
@@ -96,7 +207,7 @@ export default function ReviewsScreen() {
           </View>
           <TouchableOpacity
             className="bg-primary flex-row items-center px-4 py-[10px] rounded-lg"
-            onPress={() => navigation.navigate("AddReviewScreen")}
+            onPress={() => navigation.navigate("AddReviewScreen", { vendorId })}
           >
             <Ionicons
               name="create-outline"
@@ -112,16 +223,33 @@ export default function ReviewsScreen() {
             </Text>
           </TouchableOpacity>
         </View>
-        {/* Reviews List */}
+        {/* Loading/Error/Empty States */}
+        {loading && (
+          <View style={{ marginTop: 32 }}>
+            {[...Array(3)].map((_, idx) => (
+              <ReviewSkeleton key={idx} />
+            ))}
+          </View>
+        )}
+
+        {!loading && reviews.length === 0 && (
+          <View>
+            <EmptyData msg="No reviews yet." />
+          </View>
+        )}
         {reviews.map((review) => (
-          <View key={review.id} className="flex-row mb-6">
+          <View key={review.id || review._id} className="flex-row mb-6">
             <View className="w-12 h-12 rounded-full bg-gray-200 overflow-hidden mr-3 items-center justify-center">
               {/* Use SVG or fallback to Image if SVG not supported */}
-              <Image
-                source={review.avatar}
-                style={{ width: 48, height: 48 }}
-                resizeMode="cover"
-              />
+              {review.avatarUrl ? (
+                <Image
+                  source={{ uri: review.avatarUrl }}
+                  style={{ width: 48, height: 48 }}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Ionicons name="person-circle-outline" size={48} color="#ccc" />
+              )}
             </View>
             <View className="flex-1">
               <View className="flex-row items-center justify-between">
@@ -129,7 +257,7 @@ export default function ReviewsScreen() {
                   className="text-[12px] font-semibold text-faintDark"
                   style={{ fontFamily: "poppinsMedium" }}
                 >
-                  {review.name}
+                  {review.name || review.userName || "Anonymous"}
                 </Text>
                 <View className="flex-row items-center">
                   <Text
@@ -158,14 +286,18 @@ export default function ReviewsScreen() {
                     className="text-[10px] mt-1"
                     style={{ fontFamily: "poppinsRegular" }}
                   >
-                    {review.date}
+                    {review.date || review.createdAt?.slice(0, 10) || "-"}
                   </Text>
                 </View>
                 <View className="flex-row items-center">
                   {[1, 2, 3, 4, 5].map((i) => (
                     <Ionicons
                       key={i}
-                      name={i <= 4 ? "star" : "star-outline"}
+                      name={
+                        i <= Math.round(review.rating || 0)
+                          ? "star"
+                          : "star-outline"
+                      }
                       size={13}
                       color="#FFC107"
                     />
@@ -176,7 +308,7 @@ export default function ReviewsScreen() {
                 className="text-[10px] text-faintDark"
                 style={{ fontFamily: "poppinsRegular" }}
               >
-                {review.text}
+                {review.text || review.comment || ""}
               </Text>
             </View>
           </View>
