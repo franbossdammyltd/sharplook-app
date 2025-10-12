@@ -12,46 +12,40 @@ import {
 import { Feather, Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { useRoute, useNavigation } from "@react-navigation/native";
 import { useStatusBar } from "../../../../context/StatusBarContext";
-import { EmptyData } from "../../../reusuableComponents/EmptyData";
 import { useAuth } from "../../../../context/AuthContext";
-import { HttpClient } from "../../../../api/HttpClient";
+import { EmptyData } from "../../../reusuableComponents/EmptyData";
 import {
   getCurrentLocation,
   checkUserLocationForBooking,
 } from "../../../../utils/locationUtils";
-// import ServiceDetailsModal from "../ServiceDetailsModal";
-import DefaultAvatar from "../../../../assets/icon/avatar.png";
 import { showToast } from "../../../ToastComponent/Toast";
+import DefaultAvatar from "../../../../assets/icon/avatar.png";
 
 export default function CategoriesScreen() {
   const route = useRoute();
   const navigation = useNavigation();
   const { user } = useAuth();
   const { setBarType } = useStatusBar();
-  useEffect(() => {
-    setBarType("primary");
-  }, []);
+
   const category = route.params?.category || "";
   const nearbyVendors = route.params?.nearbyVendors || [];
   const services = route.params?.services || [];
+
   const [search, setSearch] = useState("");
-  // New state for nearby vendors
 
-  const [loadingNearby, setLoadingNearby] = useState(true);
-  const [errorNearby, setErrorNearby] = useState(null);
-  const [modalVisible, setModalVisible] = useState(false);
-  const [selectedService, setSelectedService] = useState(null);
+  useEffect(() => {
+    setBarType("primary");
+  }, []);
 
-  // Handle book now function
+  /** -------------------------------
+   * Handle Booking Logic
+   * ------------------------------- */
   const handleBookNow = (service) => {
     const vendorServiceType =
       service?.vendor?.vendorOnboarding?.serviceType || "IN_SHOP";
 
     if (vendorServiceType === "HOME_SERVICE") {
-      // Check if user has location set for home service booking
-      if (!checkUserLocationForBooking(user, showToast)) {
-        return;
-      }
+      if (!checkUserLocationForBooking(user, showToast)) return;
 
       navigation.navigate("BookingHomeServiceAppointScreen", {
         service,
@@ -66,6 +60,9 @@ export default function CategoriesScreen() {
     }
   };
 
+  /** -------------------------------
+   * Search & Filtering
+   * ------------------------------- */
   const filteredServices = services.filter((service) => {
     const searchLower = search.toLowerCase();
     const serviceNameMatch = service.serviceName
@@ -77,7 +74,6 @@ export default function CategoriesScreen() {
     return serviceNameMatch || vendorNameMatch;
   });
 
-  // Filter nearby vendors by search (vendor business name or their services)
   const filteredNearbyVendors = nearbyVendors.filter((vendor) => {
     const searchLower = search.toLowerCase();
     const vendorNameMatch = vendor?.vendorOnboarding?.businessName
@@ -89,9 +85,11 @@ export default function CategoriesScreen() {
     return vendorNameMatch || serviceMatch;
   });
 
+  /** -------------------------------
+   * Handle Service Card Click
+   * ------------------------------- */
   const handleServicePress = (vendor) => {
-    // Transform vendor data to match ServiceDetailsScreen expected structure
-    let transformedService = {
+    const transformedService = {
       id: vendor.id,
       serviceName: vendor.serviceName,
       servicePrice: vendor.servicePrice,
@@ -110,12 +108,12 @@ export default function CategoriesScreen() {
       rating: vendor.rating || 0,
     };
 
-    navigation.navigate("ServiceDetailsScreen", {
-      service: transformedService,
-    });
+    navigation.navigate("ServiceDetailsScreen", { service: transformedService });
   };
 
-  // Skeleton loader card for vendor
+  /** -------------------------------
+   * Skeleton Loader Component
+   * ------------------------------- */
   const SkeletonCard = ({ horizontal }) => (
     <View
       className={
@@ -151,33 +149,12 @@ export default function CategoriesScreen() {
           width: horizontal ? "40%" : "30%",
         }}
       />
-      <View
-        style={{ flexDirection: "row", alignItems: "center", marginTop: 6 }}
-      >
-        {[1, 2, 3, 4, 5].map((i) => (
-          <View
-            key={i}
-            style={{
-              width: 14,
-              height: 14,
-              backgroundColor: "#ececec",
-              borderRadius: 3,
-              marginRight: 2,
-            }}
-          />
-        ))}
-        <View
-          style={{
-            width: 24,
-            height: 10,
-            backgroundColor: "#ececec",
-            borderRadius: 4,
-            marginLeft: 4,
-          }}
-        />
-      </View>
     </View>
   );
+
+  /** -------------------------------
+   * Main Render
+   * ------------------------------- */
   return (
     <View className="flex-1 bg-white">
       {/* Header */}
@@ -194,12 +171,11 @@ export default function CategoriesScreen() {
         </Text>
         <View style={{ width: 22 }} />
       </View>
+
       {/* Search Bar */}
       <View className="flex-row items-center px-4 mt-4 mb-2">
         <View className="flex-row items-center flex-1 bg-secondary border border-[#F9BCDC] rounded-xl px-4 mr-3">
-          <View>
-            <MaterialIcons name="search" size={24} color="#8c817a" />
-          </View>
+          <MaterialIcons name="search" size={24} color="#8c817a" />
           <TextInput
             className="ml-2 text-sm pb-4 pt-5 placeholder:text-faintDark2"
             placeholder="Search Vendor"
@@ -209,93 +185,57 @@ export default function CategoriesScreen() {
             style={{ fontFamily: "poppinsRegular" }}
           />
         </View>
-
-        {/* <TouchableOpacity className="ml-3 bg-primary p-2 rounded-lg">
-          <Feather name="sliders" size={18} color="#fff" />
-        </TouchableOpacity> */}
       </View>
-      {/* Vendors Near You */}
+
+      {/* Vendor Lists */}
       <ScrollView className="flex-1 px-4" showsVerticalScrollIndicator={false}>
+        {/* Nearby Vendors */}
         <Text
           className="text-[16px] mt-2 mb-2"
           style={{ fontFamily: "poppinsMedium" }}
         >
-          {category} Vendors near you
+          {category} Vendors Near You
         </Text>
+
         {filteredNearbyVendors.length === 0 ? (
           <View className="pb-6">
             <EmptyData msg={`No ${category} vendors available.`} />
           </View>
         ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            className="mb-4"
-          >
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             {filteredNearbyVendors.map((vendor) => (
               <Pressable
-                onPress={() =>
-                  navigation.navigate("VendorProfileScreen", {
-                    vendorData: vendor,
-                  })
-                }
                 key={vendor.id}
-                className="w-[140px] mr-3 bg-white rounded-xl shadow-sm border border-[#F6F6F6]"
+                onPress={() => handleServicePress(vendor)}
+                className="w-[140px] mr-3 bg-white rounded-xl shadow-sm border border-[#F6F6F6] p-2"
               >
                 <Image
-                  source={
-                    vendor?.avatar ? { uri: vendor?.avatar } : DefaultAvatar
-                  }
-                  className="w-full h-[90px] rounded-t-lg"
+                  source={{
+                    uri: vendor?.vendorOnboarding?.profileImage || DefaultAvatar,
+                  }}
+                  className="w-full h-[90px] rounded-lg"
                   resizeMode="cover"
                 />
-                <View className="p-3">
-                  <Text
-                    className="mt-2 text-[14px]"
-                    style={{ fontFamily: "poppinsRegular" }}
-                    numberOfLines={1}
-                  >
-                    {vendor?.vendorOnboarding?.businessName}
-                  </Text>
-                  <View className="bg-primary rounded-[4px] my-1 px-3 self-start">
-                    <Text
-                      style={{ fontFamily: "poppinsRegular" }}
-                      className="text-[10px] mt-1 text-white"
-                    >
-                      {vendor?.vendorOnboarding?.serviceType === "HOME_SERVICE"
-                        ? "Home Service"
-                        : "In-shop"}
-                    </Text>
-                  </View>
-                  <View className="flex-row items-center mt-1">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <MaterialIcons
-                        key={i}
-                        name="star"
-                        size={14}
-                        color={
-                          i <= Math.round(vendor.rating || 0)
-                            ? "#FFD700"
-                            : "#E0E0E0"
-                        }
-                      />
-                    ))}
-                    <Text className="ml-1 text-[14px] text-[#444]">
-                      {(vendor.rating || 0).toFixed(1)}
-                    </Text>
-                  </View>
-                </View>
+                <Text
+                  className="mt-2 text-[14px]"
+                  style={{ fontFamily: "poppinsRegular" }}
+                  numberOfLines={1}
+                >
+                  {vendor?.vendorOnboarding?.businessName}
+                </Text>
               </Pressable>
             ))}
           </ScrollView>
         )}
+
         {/* Vendors on Sharplook */}
         <Text
-          className="text-[16px] mt-2 mb-2"
+          className="text-[16px] mt-4 mb-2"
           style={{ fontFamily: "poppinsMedium" }}
         >
           {category} Vendors on Sharplook
         </Text>
+
         <View className="flex-row flex-wrap justify-between">
           {filteredServices.length === 0 ? (
             <View style={{ width: "100%", alignItems: "center" }}>
@@ -306,8 +246,8 @@ export default function CategoriesScreen() {
           ) : (
             filteredServices.map((service) => (
               <Pressable
-                onPress={() => handleServicePress(service)}
                 key={service.id}
+                onPress={() => handleServicePress(service)}
                 className="w-[47%] mb-4 bg-white rounded-xl shadow-sm border border-[#F6F6F6]"
               >
                 <Image
@@ -323,17 +263,25 @@ export default function CategoriesScreen() {
                   >
                     {service.serviceName}
                   </Text>
+
                   <View className="bg-primary rounded-[4px] my-1 px-3 self-start">
                     <Text
                       style={{ fontFamily: "poppinsRegular" }}
                       className="text-[8px] mt-1 text-white"
                     >
-                      {service.vendor.vendorOnboarding.serviceType ===
-                      "HOME_SERVICE"
-                        ? "Home Service"
-                        : "In-shop"}
+                      {service?.vendor?.vendorOnboarding ? (
+                        service.vendor.vendorOnboarding.serviceType ===
+                        "HOME_SERVICE" ? (
+                          "Home Service"
+                        ) : (
+                          "In-Shop"
+                        )
+                      ) : (
+                        "No Service Info"
+                      )}
                     </Text>
                   </View>
+
                   <View className="flex-row items-center mt-1">
                     {[1, 2, 3, 4, 5].map((i) => (
                       <MaterialIcons
@@ -356,21 +304,7 @@ export default function CategoriesScreen() {
             ))
           )}
         </View>
-        {/* <TouchableOpacity className="items-center mt-2 mb-8">
-          <Text
-            className="text-[13px] text-primary"
-            style={{ fontFamily: "poppinsRegular" }}
-          >
-            Load More
-          </Text>
-        </TouchableOpacity> */}
       </ScrollView>
-      {/* <ServiceDetailsModal
-        visible={modalVisible}
-        onClose={() => setModalVisible(false)}
-        service={selectedService}
-        onBookNow={handleBookNow}
-      /> */}
     </View>
   );
 }
