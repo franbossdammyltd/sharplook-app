@@ -112,9 +112,10 @@
       }
     },
     "owner": "inuud",
-    "runtimeVersion": {
-      "policy": "appVersion"
-    },
+    "runtimeVersion": "1.0.0",
+    // {
+    //   "policy": "appVersion"
+    // },
     "updates": {
       "url": "https://u.expo.dev/704cc27d-eb97-43a5-bdca-aa813b95f72c"
     }

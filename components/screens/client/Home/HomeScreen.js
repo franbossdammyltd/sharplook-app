@@ -123,6 +123,8 @@ export default function HomeScreen() {
   };
   const user = useAuth();
 
+console.log({ categories })
+
   useFocusEffect(
     useCallback(() => {
       fetchCart();
