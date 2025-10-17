@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,8 @@ import {
   Image,
   FlatList,
   Dimensions,
-  Animated, // <-- Add Animated import
+  Animated,
+  StatusBar,
 } from "react-native";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -18,7 +19,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useCart } from "../../../../context/CartContext";
 import { useChatNavigation } from "../../../../hooks/useChatNavigation";
 import { ChatConnectionLoader } from "../../../reusuableComponents/ChatConnectionLoader";
-import { StatusBar } from "react-native";
 import { EmptyData } from "../../../reusuableComponents/EmptyData";
 
 const { width } = Dimensions.get("window");
@@ -26,10 +26,10 @@ const CARD_WIDTH = (width - 48) / 2;
 
 // SkeletonCard component for loading state
 const SkeletonCard = () => {
-  const shimmer = React.useRef(new Animated.Value(0.3)).current;
+  const shimmer = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
-    Animated.loop(
+    const loopAnim = Animated.loop(
       Animated.sequence([
         Animated.timing(shimmer, {
           toValue: 1,
@@ -42,8 +42,10 @@ const SkeletonCard = () => {
           useNativeDriver: true,
         }),
       ])
-    ).start();
-  }, []);
+    );
+    loopAnim.start();
+    return () => loopAnim.stop();
+  }, [shimmer]);
 
   return (
     <Animated.View
@@ -134,55 +136,80 @@ const SkeletonCard = () => {
 
 export default function Market() {
   const navigation = useNavigation();
-  const { cartItems, fetchCart, loading: cartLoading } = useCart();
-  const { navigateToChat, isConnecting } = useChatNavigation();
+  const { cartItems = [], fetchCart, loading: cartLoading } = useCart() || {};
+  const { navigateToChat, isConnecting } = useChatNavigation() || {};
 
   const [search, setSearch] = useState("");
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState([]); // start with array to avoid undefined
   const [loading, setLoading] = useState(true);
   const [addingToCart, setAddingToCart] = useState({});
 
-  // Helper to get all product IDs in cart
-  const cartProductIds = cartItems.map(
-    (item) =>
-      item.product?.id ||
-      item.product?._id ||
-      item.productId ||
-      item.id ||
-      item._id
-  );
+  // Guard cartItems in case context is not ready
+  const cartProductIds = Array.isArray(cartItems)
+    ? cartItems.map(
+        (item) =>
+          item?.product?.id ||
+          item?.product?._id ||
+          item?.productId ||
+          item?.id ||
+          item?._id
+      )
+    : [];
 
-  const fetch = async () => {
+  const fetch = useCallback(async () => {
     setLoading(true);
     try {
-      // const res = await HttpClient.get("/products/getAllProducts");
       const res = await HttpClient.get("/products/getAllProductsRatings");
-      setProducts(res.data.data || []);
+      // Resilience: check that response contains the array
+      const incoming = res?.data?.data;
+      if (Array.isArray(incoming)) {
+        setProducts(incoming);
+      } else if (Array.isArray(res?.data)) {
+        setProducts(res.data);
+      } else {
+        // fallback: empty array and show message
+        setProducts([]);
+        // optionally show a toast if you expect data but didn't get it
+      }
     } catch (error) {
-      const message = error.response?.data?.message || error.response?.message;
-      if (error.response && error.response.data) {
+      const message = error?.response?.data?.message || error?.message || "Failed to fetch products.";
+      if (error?.response && error?.response?.data) {
         showToast.error(message);
+      } else {
+        console.warn("Fetch products error:", error);
       }
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       fetch();
-      fetchCart();
-    }, [fetchCart])
+      if (typeof fetchCart === "function") {
+        fetchCart();
+      }
+      // no cleanup required here
+    }, [fetch, fetchCart])
   );
+
   const handleAddToCart = async (product) => {
-    const productId = product.id || product._id;
+    const productId = product?.id || product?._id;
+    if (!productId) {
+      showToast.error("Invalid product");
+      return;
+    }
+
     setAddingToCart((prev) => ({ ...prev, [productId]: true }));
 
     try {
       const res = await HttpClient.post("/client/addProductTocart", {
         productId: productId,
       });
-      await fetchCart(); // Refresh cart after adding
-      showToast.success(res.data.message);
+      if (typeof fetchCart === "function") {
+        await fetchCart(); // Refresh cart after adding
+      }
+      showToast.success(res?.data?.message || "Added to cart");
     } catch (error) {
       const message =
         error?.response?.data?.message ||
@@ -196,6 +223,18 @@ export default function Market() {
       });
     }
   };
+
+  const handleAddToCartFromModal = async (product, quantity) => {
+    for (let i = 0; i < quantity; i++) {
+      // await in sequence to maintain order/avoid rate limits
+      // but you might want to batch in the API side instead
+      // If product is invalid, bail out
+      if (!product) break;
+      // eslint-disable-next-line no-await-in-loop
+      await handleAddToCart(product);
+    }
+  };
+
   const handleProductPress = (product) => {
     navigation.navigate("ProductDetailsScreen", {
       product,
@@ -204,130 +243,128 @@ export default function Market() {
       addingToCart,
     });
   };
-  console.log({ products });
-  const handleAddToCartFromModal = async (product, quantity) => {
-    for (let i = 0; i < quantity; i++) {
-      await handleAddToCart(product);
-    }
-  };
-  const handleChatVendor = (product) => {
-    const vendorId = product?.vendor?.id;
-    const vendorName = product?.vendor?.vendorOnboarding?.businessName;
 
-    if (vendorId) {
+  const handleChatVendor = (product) => {
+    const vendorId = product?.vendor?.id || product?.vendor?._id;
+    const vendorName = product?.vendor?.vendorOnboarding?.businessName || product?.vendor?.name;
+
+    if (vendorId && typeof navigateToChat === "function") {
       navigateToChat(navigation, {
-        vendorId: vendorId,
+        vendorId,
         receiverName: vendorName,
         chat: {
           id: vendorId,
           name: vendorName,
-          vendorId: vendorId,
+          vendorId,
         },
       });
+    } else {
+      showToast.error("Unable to start chat with vendor.");
     }
   };
-  const filteredProducts = products.filter((item) => {
-    const query = search.toLowerCase();
-    return (
-      item.productName?.toLowerCase().includes(query) ||
-      item.title?.toLowerCase().includes(query) ||
-      item?.vendor?.vendorOnboarding?.businessName
-        ?.toLowerCase()
-        .includes(query)
-    );
-  });
+
+  // Guarded filter — ensure products is an array
+  const filteredProducts = Array.isArray(products)
+    ? products.filter((item) => {
+        const query = (search || "").toLowerCase();
+        return (
+          (item?.productName || item?.title || "")
+            .toString()
+            .toLowerCase()
+            .includes(query) ||
+          (item?.vendor?.vendorOnboarding?.businessName || "")
+            .toString()
+            .toLowerCase()
+            .includes(query)
+        );
+      })
+    : [];
 
   const renderProduct = ({ item }) => {
-    const productId = item.id || item._id;
+    const productId = item?.id || item?._id;
     const isInCart = cartProductIds.includes(productId);
+    const rating = Number(item?.rating) || 0;
+    const reviewsCount = Number(item?.reviews) || 0;
+
     return (
       <TouchableOpacity
         activeOpacity={0.9}
         onPress={() => handleProductPress(item)}
       >
         <StatusBar backgroundColor="#EB278D" barStyle="dark-content" />
-        {
-          <View
-            style={{ width: CARD_WIDTH, marginBottom: 18 }}
-            className="bg-white rounded-2xl shadow-sm overflow-hidden mr-3"
-          >
-            <Image
-              source={
-                item.picture
-                  ? { uri: item.picture }
-                  : require("../../../../assets/img/product1.jpg")
-              }
-              style={{ width: "100%", height: 110 }}
-              resizeMode="cover"
-            />
-            <View className="p-3">
+        <View
+          style={{ width: CARD_WIDTH, marginBottom: 18 }}
+          className="bg-white rounded-2xl shadow-sm overflow-hidden mr-3"
+        >
+          <Image
+            source={
+              item?.picture
+                ? { uri: item.picture }
+                : require("../../../../assets/img/product1.jpg")
+            }
+            style={{ width: "100%", height: 110 }}
+            resizeMode="cover"
+          />
+          <View className="p-3">
+            <Text
+              style={{ fontFamily: "latoBold" }}
+              className="text-[18px] text-faintDark mb-1"
+            >
+              {item?.productName || item?.title || "Untitled product"}
+            </Text>
+            <View className="flex-row items-center justify-between">
               <Text
                 style={{ fontFamily: "latoBold" }}
-                className="text-[18px] text-faintDark mb-1"
+                className="text-[12px] w-[80%] my-2"
               >
-                {item.productName || item.title}
+                Vendor: {item?.vendor?.vendorOnboarding?.businessName || "Unknown"}
               </Text>
-              <View className="flex-row items-center justify-between">
-                <Text
-                  style={{ fontFamily: "latoBold" }}
-                  className="text-[12px] w-[80%] my-2"
-                >
-                  Vendor: {item?.vendor?.vendorOnboarding?.businessName}
-                </Text>
-                <TouchableOpacity
-                  className=""
-                  onPress={() => handleChatVendor(item)}
-                >
-                  <MaterialIcons name="chat" size={20} color="#EB278D" />
-                </TouchableOpacity>
-              </View>
-              <Text
-                style={{ fontFamily: "latoBold" }}
-                className="text-[15px] text-faintDark mb-1"
-              >
-                {formatAmount(item.price)}
-              </Text>
-              <View className="flex-row items-center justify-between mt-1">
-                <View className="flex-row items-center">
-                  {[...Array(5)].map((_, i) => (
-                    <Ionicons
-                      key={i}
-                      name={
-                        i < Math.floor(item.rating || 0)
-                          ? "star"
-                          : "star-outline"
-                      }
-                      size={14}
-                      color="#FFC107"
-                    />
-                  ))}
-                  <Text
-                    style={{ fontFamily: "latoRegular" }}
-                    className="text-[12px] ml-1 text-[#A9A9A9]"
-                  >
-                    {(item.reviews || 0).toLocaleString()}
-                  </Text>
-                </View>
-              </View>
-              <TouchableOpacity
-                disabled={addingToCart[productId] || isInCart}
-                className={` py-2 rounded-[8px] mt-3 ${addingToCart[productId] ? "opacity-50" : ""} ${isInCart ? "border border-primary" : "bg-primary"}`}
-                onPress={() => handleAddToCart(item)}
-              >
-                <Text
-                  style={{ fontFamily: "poppinsRegular" }}
-                  className={`text-[13px] text-center  ${isInCart ? "text-primary" : "text-white"}`}
-                >
-                  {isInCart
-                    ? "Added to Cart"
-                    : addingToCart[productId]
-                      ? "Adding..."
-                      : "Add to Cart"}
-                </Text>
+              <TouchableOpacity onPress={() => handleChatVendor(item)}>
+                <MaterialIcons name="chat" size={20} color="#EB278D" />
               </TouchableOpacity>
             </View>
+            <Text
+              style={{ fontFamily: "latoBold" }}
+              className="text-[15px] text-faintDark mb-1"
+            >
+              {formatAmount(item?.price ?? 0)}
+            </Text>
+            <View className="flex-row items-center justify-between mt-1">
+              <View className="flex-row items-center">
+                {[...Array(5)].map((_, i) => (
+                  <Ionicons
+                    key={i}
+                    name={i < Math.floor(rating) ? "star" : "star-outline"}
+                    size={14}
+                    color="#FFC107"
+                  />
+                ))}
+                <Text
+                  style={{ fontFamily: "latoRegular" }}
+                  className="text-[12px] ml-1 text-[#A9A9A9]"
+                >
+                  {reviewsCount.toLocaleString()}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              disabled={addingToCart[productId] || isInCart}
+              className={` py-2 rounded-[8px] mt-3 ${addingToCart[productId] ? "opacity-50" : ""} ${isInCart ? "border border-primary" : "bg-primary"}`}
+              onPress={() => handleAddToCart(item)}
+            >
+              <Text
+                style={{ fontFamily: "poppinsRegular" }}
+                className={`text-[13px] text-center  ${isInCart ? "text-primary" : "text-white"}`}
+              >
+                {isInCart
+                  ? "Added to Cart"
+                  : addingToCart[productId]
+                    ? "Adding..."
+                    : "Add to Cart"}
+              </Text>
+            </TouchableOpacity>
           </View>
-        }
+        </View>
       </TouchableOpacity>
     );
   };
@@ -351,7 +388,7 @@ export default function Market() {
           className="relative"
         >
           <Ionicons name="cart-outline" size={26} color="#EB278D" />
-          {cartItems.length > 0 && (
+          {Array.isArray(cartItems) && cartItems.length > 0 && (
             <View
               style={{
                 position: "absolute",
@@ -373,6 +410,7 @@ export default function Market() {
           )}
         </TouchableOpacity>
       </View>
+
       {/* Search Bar & Filter */}
       <View className="flex-row items-center px-4 mt-2 mb-2">
         <View className="flex-row items-center flex-1 bg-secondary border border-[#F9BCDC] rounded-xl px-4 mr-3">
@@ -387,6 +425,7 @@ export default function Market() {
           />
         </View>
       </View>
+
       {/* Item Count & Filter */}
       <View className="flex-row items-center justify-between px-4 my-5">
         <Text
@@ -396,6 +435,7 @@ export default function Market() {
           {filteredProducts.length.toLocaleString()} Items
         </Text>
       </View>
+
       {/* Product Grid */}
       {loading ? (
         <FlatList
@@ -407,20 +447,19 @@ export default function Market() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
         />
-      ) : products.length === 0 ? (
+      ) : !Array.isArray(products) || products.length === 0 ? (
         <EmptyData msg="No products found" />
       ) : (
         <FlatList
           data={filteredProducts}
           renderItem={renderProduct}
-          keyExtractor={(item) => item.id?.toString() || item._id?.toString()}
+          keyExtractor={(item) => (item?.id?.toString() || item?._id?.toString() || Math.random().toString())}
           numColumns={2}
           columnWrapperStyle={{ justifyContent: "space-between" }}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 20 }}
         />
       )}
-      {/* ProductDetailsModal removed - now using ProductDetailsScreen */}
     </View>
   );
 }
